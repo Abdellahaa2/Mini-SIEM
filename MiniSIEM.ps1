@@ -1,12 +1,63 @@
-# Load API key from config file
+# Load API key and email config from config file
 $ConfigPath = Join-Path $PSScriptRoot "config.ps1"
 if (Test-Path $ConfigPath) { . $ConfigPath }
 
-# Mini-SIEM for Windows
+# Mini-SIEM for Windows (v5.0 - With Email Alerts)
 
 $Desktop   = [Environment]::GetFolderPath("Desktop")
 $AlertFile = Join-Path $Desktop "SOC_Alerts.txt"
 $LogFile   = Join-Path $Desktop "SOC_Debug.log"
+
+function Send-EmailAlert {
+    param(
+        [string]$Message,
+        [string]$Severity
+    )
+
+    # Only send email for HIGH and CRITICAL
+    if ($Severity -notin @("HIGH", "CRITICAL")) { return }
+
+    # Skip if email config is missing
+    if (-not $EmailFrom -or -not $EmailAppPass) { return }
+
+    try {
+        $securePass = ConvertTo-SecureString $EmailAppPass -AsPlainText -Force
+        $cred = New-Object System.Management.Automation.PSCredential($EmailFrom, $securePass)
+
+        $subject = "[Mini-SIEM] $Severity Alert - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+        $body = @"
+Mini-SIEM Alert
+================
+
+Severity: $Severity
+Time:     $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+Computer: $env:COMPUTERNAME
+User:     $env:USERNAME
+
+Alert Details:
+$Message
+
+---
+Automated alert from Mini-SIEM v5.0
+"@
+
+        Send-MailMessage `
+            -From $EmailFrom `
+            -To $EmailTo `
+            -Subject $subject `
+            -Body $body `
+            -SmtpServer $SmtpServer `
+            -Port $SmtpPort `
+            -UseSsl `
+            -Credential $cred `
+            -ErrorAction Stop
+
+        Write-DebugLog "Email sent for $Severity alert"
+    }
+    catch {
+        Write-DebugLog "Email failed: $_"
+    }
+}
 
 function Write-Alert {
     param(
@@ -16,16 +67,19 @@ function Write-Alert {
     $Time = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
     $Entry = "[$Time] [$Severity] $Message"
     Add-Content -Path $AlertFile -Value $Entry
-    
+
     $Icon = switch ($Severity) {
         "CRITICAL" { 16 }
         "HIGH"     { 48 }
         "MEDIUM"   { 48 }
         default    { 64 }
     }
-    
+
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show($Message, "SOC ALERT [$Severity]", 0, $Icon) | Out-Null
+
+    # Send email for HIGH and CRITICAL only
+    Send-EmailAlert -Message $Message -Severity $Severity
 }
 
 function Write-DebugLog {
@@ -36,16 +90,16 @@ function Write-DebugLog {
 
 function Generate-Dashboard {
     param($AlertFilePath, $OutputHtmlPath)
-    
+
     if (-not (Test-Path $AlertFilePath)) { return }
-    
+
     $lines = Get-Content $AlertFilePath -ErrorAction SilentlyContinue
     $critical = ($lines | Select-String "\[CRITICAL\]").Count
     $high     = ($lines | Select-String "\[HIGH\]").Count
     $medium   = ($lines | Select-String "\[MEDIUM\]").Count
     $low      = ($lines | Select-String "\[LOW\]").Count
     $total    = $lines.Count
-    
+
     $html = @"
 <!DOCTYPE html>
 <html lang="en">
@@ -81,17 +135,17 @@ function Generate-Dashboard {
 </head>
 <body>
     <h1>🛡️ Mini-SIEM Dashboard</h1>
-    <p class="subtitle">Auto-refreshes every 30 seconds &nbsp;|&nbsp; Last updated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')</p>
-    
+    <p class="subtitle">Auto-refreshes every 30 seconds &nbsp;|&nbsp; Email Alerts Enabled &nbsp;|&nbsp; Last updated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')</p>
+
     <div class="cards">
         <div class="card critical"><h2>$critical</h2><p>Critical</p></div>
         <div class="card high"><h2>$high</h2><p>High</p></div>
         <div class="card medium"><h2>$medium</h2><p>Medium</p></div>
         <div class="card low"><h2>$low</h2><p>Low</p></div>
     </div>
-    
+
     <div class="total-bar">Total alerts logged: <strong>$total</strong></div>
-    
+
     <table>
         <thead>
             <tr><th style="width: 180px;">Timestamp</th><th style="width: 100px;">Severity</th><th>Alert Details</th></tr>
@@ -112,7 +166,7 @@ function Generate-Dashboard {
     $html += @"
         </tbody>
     </table>
-    <div class="footer">Mini-SIEM v3.0 &nbsp;|&nbsp; Built with PowerShell &nbsp;|&nbsp; $(Get-Date -Format 'yyyy')</div>
+    <div class="footer">Mini-SIEM v5.0 &nbsp;|&nbsp; Built with PowerShell &nbsp;|&nbsp; $(Get-Date -Format 'yyyy')</div>
 </body>
 </html>
 "@
@@ -139,7 +193,7 @@ foreach ($Event in $ProcEvents) {
     [xml]$xml = $Event.ToXml()
     $Image       = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'Image' }).'#text'
     $CommandLine = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'CommandLine' }).'#text'
-    
+
     if ($CommandLine -match "MiniSIEM.ps1") { continue }
 
     if ($Image -match "powershell.exe" -and $CommandLine -match "EncodedCommand|DownloadString|IEX") {
@@ -147,7 +201,7 @@ foreach ($Event in $ProcEvents) {
     } elseif ($Image -match "powershell.exe" -and $CommandLine -match "Invoke-WebRequest|bypass") {
         Write-Alert "Suspicious PowerShell activity: $CommandLine" -Severity "HIGH"
     }
-    
+
     if ($Image -match "cmd.exe" -and $CommandLine -match "net user|net localgroup") {
         Write-Alert "Suspicious CMD (user enumeration): $CommandLine" -Severity "HIGH"
     } elseif ($Image -match "cmd.exe" -and $CommandLine -match "whoami|ipconfig") {
@@ -160,22 +214,22 @@ $script:VTCache = @{}
 
 function Get-VirusTotalReputation {
     param([string]$IPAddress)
-    
+
     if (-not $VT_API_KEY) { return "VT: no API key" }
     if ($script:VTCache.ContainsKey($IPAddress)) { return $script:VTCache[$IPAddress] }
-    
+
     $url = "https://www.virustotal.com/api/v3/ip_addresses/$IPAddress"
     $headers = @{ "x-apikey" = $VT_API_KEY }
-    
+
     try {
         $response = Invoke-RestMethod -Uri $url -Headers $headers -Method Get -ErrorAction Stop
         Start-Sleep -Seconds 16   # Respect free tier: 4 requests/minute
-        
+
         $stats = $response.data.attributes.last_analysis_stats
-        $malicious = $stats.malicious
+        $malicious  = $stats.malicious
         $suspicious = $stats.suspicious
         $total = $stats.harmless + $stats.malicious + $stats.suspicious + $stats.undetected
-        
+
         $result = "VT: $malicious malicious / $suspicious suspicious / $total engines"
         $script:VTCache[$IPAddress] = $result
         return $result
@@ -192,12 +246,12 @@ foreach ($Event in $NetEvents) {
     [xml]$xml = $Event.ToXml()
     $DestIP   = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'DestinationIp' }).'#text'
     $DestPort = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'DestinationPort' }).'#text'
-    
+
     if ($DestIP -match "^ff02:" -or $DestIP -match "^224\.0\.0") { continue }
     if ($DestIP -match "^192\.168\." -or $DestIP -match "^10\.") { continue }
-    
-   if ($DestPort -eq "443" -or $DestPort -eq "80" -or $DestPort -eq "53" -or $DestPort -eq "22") { continue }
-if ($DestPort -and $DestPort -notin @(3389,8080,5353,1900)) {
+
+    if ($DestPort -eq "443" -or $DestPort -eq "80" -or $DestPort -eq "53" -or $DestPort -eq "22") { continue }
+    if ($DestPort -and $DestPort -notin @(3389,8080,5353,1900)) {
         $vtResult = Get-VirusTotalReputation -IPAddress $DestIP
         Write-Alert "Unusual port connection: $DestIP on port $DestPort | $vtResult" -Severity "MEDIUM"
     }
