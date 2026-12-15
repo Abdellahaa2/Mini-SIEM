@@ -2,7 +2,7 @@
 
 A lightweight Security Information and Event Management (SIEM) tool that monitors Windows Security and Sysmon logs for suspicious activity in real-time.
 
-<img width="1038" height="556" alt="Capture d&#39;écran 2026-12-15 183736" src="https://github.com/user-attachments/assets/4cdc476c-d6e3-44a3-b8a9-21494373d2cd" />
+<img width="472" height="191" alt="Capture d&#39;écran 2026-10-13 110846" src="https://github.com/user-attachments/assets/84dbb5c4-580b-474f-9c2c-43533c97e5f7" />
 
 
 ## 🎯 Features
@@ -21,7 +21,7 @@ A lightweight Security Information and Event Management (SIEM) tool that monitor
 
 ## 📸 Dashboard Preview
 
-<img width="1887" height="907" alt="Capture d&#39;écran 2026-10-13 143619" src="https://github.com/user-attachments/assets/63696295-7291-4ea6-bf72-34def5815e5d" />
+<img width="1038" height="556" alt="Capture d&#39;écran 2026-12-15 183736" src="https://github.com/user-attachments/assets/f4df4c3d-20e7-4502-b473-b8fd3646db5f" />
 
 ## 🛡️ Detection Coverage (MITRE ATT&CK)
 
