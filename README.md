@@ -23,7 +23,30 @@ A lightweight Security Information and Event Management (SIEM) tool that monitor
 
 <img width="1887" height="907" alt="Capture d&#39;écran 2026-10-13 143619" src="https://github.com/user-attachments/assets/63696295-7291-4ea6-bf72-34def5815e5d" />
 
+## 🛡️ Detection Coverage (MITRE ATT&CK)
+
+| Detection | Source | Severity | MITRE ATT&CK |
+|---|---|---|---|
+| Brute force (failed logins) | Security Event ID 4625 | HIGH / CRITICAL | T1110 |
+| Suspicious PowerShell (Encoded/IEX/DownloadString) | Sysmon Event ID 1 | CRITICAL | T1059.001 |
+| Suspicious PowerShell (Invoke-WebRequest/bypass) | Sysmon Event ID 1 | HIGH | T1059.001 |
+| CMD user enumeration (`net user` / `net localgroup`) | Sysmon Event ID 1 | HIGH | T1059.003 / T1087 |
+| CMD recon (`whoami` / `ipconfig`) | Sysmon Event ID 1 | MEDIUM | T1033 / T1016 |
+| Unusual outbound port connection | Sysmon Event ID 3 | MEDIUM | T1046 / T1071 |
 
 ## 🌐 View Live Dashboard 
 
 https://abdellahaa2.github.io/Mini-SIEM/
+
+
+## ⚙️ Setup & Usage
+
+1. Install and start **Sysmon** (provides `Microsoft-Windows-Sysmon/Operational` logs).
+2. Create a local `config.ps1` file (**never commit it**):
+   ```powershell
+   $VT_API_KEY   = "YOUR_VIRUSTOTAL_API_KEY"
+   $EmailFrom    = "you@gmail.com"
+   $EmailTo      = "you@gmail.com"
+   $EmailAppPass = "YOUR_GMAIL_APP_PASSWORD"
+   $SmtpServer   = "smtp.gmail.com"
+   $SmtpPort     = 587
