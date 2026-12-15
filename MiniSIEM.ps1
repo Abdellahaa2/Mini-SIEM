@@ -1,12 +1,23 @@
-# Load API key and email config from config file
+# ==========================================
+# Mini-SIEM for Windows (v5.0 - Final)
+# ==========================================
 $ConfigPath = Join-Path $PSScriptRoot "config.ps1"
-if (Test-Path $ConfigPath) { . $ConfigPath }
-
-# Mini-SIEM for Windows (v5.0 - With Email Alerts)
+if (Test-Path $ConfigPath) {
+    . $ConfigPath
+} else {
+    Write-Host "[!] config.ps1 not found at $ConfigPath" -ForegroundColor Red
+}
 
 $Desktop   = [Environment]::GetFolderPath("Desktop")
 $AlertFile = Join-Path $Desktop "SOC_Alerts.txt"
 $LogFile   = Join-Path $Desktop "SOC_Debug.log"
+$script:VTCache = @{}
+
+function Write-DebugLog {
+    param([string]$Message)
+    $Time = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    Add-Content -Path $LogFile -Value "[$Time] $Message"
+}
 
 function Send-EmailAlert {
     param(
@@ -14,11 +25,12 @@ function Send-EmailAlert {
         [string]$Severity
     )
 
-    # Only send email for HIGH and CRITICAL
     if ($Severity -notin @("HIGH", "CRITICAL")) { return }
 
-    # Skip if email config is missing
-    if (-not $EmailFrom -or -not $EmailAppPass) { return }
+    if (-not $EmailFrom -or -not $EmailAppPass -or -not $EmailTo) {
+        Write-DebugLog "Email skipped: missing config variables"
+        return
+    }
 
     try {
         $securePass = ConvertTo-SecureString $EmailAppPass -AsPlainText -Force
@@ -78,14 +90,35 @@ function Write-Alert {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show($Message, "SOC ALERT [$Severity]", 0, $Icon) | Out-Null
 
-    # Send email for HIGH and CRITICAL only
     Send-EmailAlert -Message $Message -Severity $Severity
 }
 
-function Write-DebugLog {
-    param($Message)
-    $Time = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    Add-Content -Path $LogFile -Value "[$Time] $Message"
+function Get-VirusTotalReputation {
+    param([string]$IPAddress)
+
+    if (-not $VT_API_KEY) { return "VT: no API key" }
+    if ($script:VTCache.ContainsKey($IPAddress)) { return $script:VTCache[$IPAddress] }
+
+    $url = "https://www.virustotal.com/api/v3/ip_addresses/$IPAddress"
+    $headers = @{ "x-apikey" = $VT_API_KEY }
+
+    try {
+        $response = Invoke-RestMethod -Uri $url -Headers $headers -Method Get -ErrorAction Stop
+        Start-Sleep -Seconds 16
+
+        $stats = $response.data.attributes.last_analysis_stats
+        $malicious  = $stats.malicious
+        $suspicious = $stats.suspicious
+        $total = $stats.harmless + $stats.malicious + $stats.suspicious + $stats.undetected
+
+        $result = "VT: $malicious malicious / $suspicious suspicious / $total engines"
+        $script:VTCache[$IPAddress] = $result
+        return $result
+    }
+    catch {
+        $script:VTCache[$IPAddress] = "VT: lookup failed"
+        return "VT: lookup failed"
+    }
 }
 
 function Generate-Dashboard {
@@ -174,6 +207,10 @@ function Generate-Dashboard {
     $html | Out-File -FilePath $OutputHtmlPath -Encoding UTF8
 }
 
+# ==========================================
+# Main Execution
+# ==========================================
+
 Write-DebugLog "Mini-SIEM check started."
 
 # --- 1. Brute Force Detection (Event ID 4625) ---
@@ -188,70 +225,41 @@ if ($FailedLogins) {
 }
 
 # --- 2. Suspicious Process Creation (Sysmon Event ID 1) ---
-$ProcEvents = Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; ID=1} -MaxEvents 100 -ErrorAction SilentlyContinue
+$ProcEvents = Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; ID=1} -MaxEvents 150 -ErrorAction SilentlyContinue
 foreach ($Event in $ProcEvents) {
     [xml]$xml = $Event.ToXml()
     $Image       = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'Image' }).'#text'
     $CommandLine = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'CommandLine' }).'#text'
 
+    if (-not $Image -or -not $CommandLine) { continue }
     if ($CommandLine -match "MiniSIEM.ps1") { continue }
 
-    if ($Image -match "powershell.exe" -and $CommandLine -match "EncodedCommand|DownloadString|IEX") {
+    if ($Image -match "powershell\.exe" -and $CommandLine -match "EncodedCommand|DownloadString|IEX") {
         Write-Alert "SUSPICIOUS POWERSHELL (Encoded/Download): $CommandLine" -Severity "CRITICAL"
-    } elseif ($Image -match "powershell.exe" -and $CommandLine -match "Invoke-WebRequest|bypass") {
+    } elseif ($Image -match "powershell\.exe" -and $CommandLine -match "Invoke-WebRequest|bypass") {
         Write-Alert "Suspicious PowerShell activity: $CommandLine" -Severity "HIGH"
     }
 
-    if ($Image -match "cmd.exe" -and $CommandLine -match "net user|net localgroup") {
+    if ($Image -match "cmd\.exe" -and $CommandLine -match "net user|net localgroup") {
         Write-Alert "Suspicious CMD (user enumeration): $CommandLine" -Severity "HIGH"
-    } elseif ($Image -match "cmd.exe" -and $CommandLine -match "whoami|ipconfig") {
+    } elseif ($Image -match "cmd\.exe" -and $CommandLine -match "whoami|ipconfig") {
         Write-Alert "CMD recon activity: $CommandLine" -Severity "MEDIUM"
     }
 }
 
-# --- VirusTotal IP Lookup ---
-$script:VTCache = @{}
-
-function Get-VirusTotalReputation {
-    param([string]$IPAddress)
-
-    if (-not $VT_API_KEY) { return "VT: no API key" }
-    if ($script:VTCache.ContainsKey($IPAddress)) { return $script:VTCache[$IPAddress] }
-
-    $url = "https://www.virustotal.com/api/v3/ip_addresses/$IPAddress"
-    $headers = @{ "x-apikey" = $VT_API_KEY }
-
-    try {
-        $response = Invoke-RestMethod -Uri $url -Headers $headers -Method Get -ErrorAction Stop
-        Start-Sleep -Seconds 16   # Respect free tier: 4 requests/minute
-
-        $stats = $response.data.attributes.last_analysis_stats
-        $malicious  = $stats.malicious
-        $suspicious = $stats.suspicious
-        $total = $stats.harmless + $stats.malicious + $stats.suspicious + $stats.undetected
-
-        $result = "VT: $malicious malicious / $suspicious suspicious / $total engines"
-        $script:VTCache[$IPAddress] = $result
-        return $result
-    }
-    catch {
-        $script:VTCache[$IPAddress] = "VT: lookup failed"
-        return "VT: lookup failed"
-    }
-}
-
 # --- 3. Unusual Network Connections (Sysmon Event ID 3) ---
-$NetEvents = Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; ID=3} -MaxEvents 100 -ErrorAction SilentlyContinue
+$NetEvents = Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; ID=3} -MaxEvents 150 -ErrorAction SilentlyContinue
 foreach ($Event in $NetEvents) {
     [xml]$xml = $Event.ToXml()
     $DestIP   = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'DestinationIp' }).'#text'
     $DestPort = ($xml.Event.EventData.Data | Where-Object { $_.Name -eq 'DestinationPort' }).'#text'
 
-    if ($DestIP -match "^ff02:" -or $DestIP -match "^224\.0\.0") { continue }
-    if ($DestIP -match "^192\.168\." -or $DestIP -match "^10\.") { continue }
+    if (-not $DestIP -or -not $DestPort) { continue }
+    if ($DestIP -match "^ff02:" -or $DestIP -match "^224\.0\.0" -or $DestIP -match "^fe80:" -or $DestIP -eq "::1" -or $DestIP -eq "127.0.0.1") { continue }
+    if ($DestIP -match "^192\.168\." -or $DestIP -match "^10\." -or $DestIP -match "^172\.(1[6-9]|2[0-9]|3[0-1])\.") { continue }
 
     if ($DestPort -eq "443" -or $DestPort -eq "80" -or $DestPort -eq "53" -or $DestPort -eq "22") { continue }
-    if ($DestPort -and $DestPort -notin @(3389,8080,5353,1900)) {
+    if ($DestPort -and "$DestPort" -notin @("3389","8080","5353","1900")) {
         $vtResult = Get-VirusTotalReputation -IPAddress $DestIP
         Write-Alert "Unusual port connection: $DestIP on port $DestPort | $vtResult" -Severity "MEDIUM"
     }
