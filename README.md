@@ -7,13 +7,16 @@ A lightweight Security Information and Event Management (SIEM) tool that monitor
 
 ## 🎯 Features
 
-- Live HTML Dashboard – Color-coded, auto-refreshing web dashboard showing all alerts by severity
-- Severity-based alerting: Alerts classified as LOW, MEDIUM, HIGH, or CRITICAL
-- Smart thresholds: 10+ failed logins = CRITICAL, 5-9 = HIGH
-- Real-time pop-ups: Icon and title change based on severity
-- Detects: Brute force, suspicious PowerShell, suspicious CMD, unusual ports
-- Automated: Runs every 5 minutes via Task Scheduler
-- Logging: All alerts written to `SOC_Alerts.txt`
+- **Live HTML Dashboard** – Color-coded, auto-refreshing web dashboard showing all alerts by severity
+- **Severity-based alerting** – Alerts classified as `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`
+- **Email alerts** – Automatic Gmail SMTP notifications **only for `HIGH` and `CRITICAL`** (prevents alert fatigue)
+- **Smart thresholds** – 10+ failed logins in 5 min = CRITICAL, 5–9 = HIGH
+- **Real-time pop-ups** – Icon and title change based on severity
+- **Detects:** Brute force, suspicious PowerShell (`EncodedCommand` / `IEX` / `DownloadString` / `Invoke-WebRequest`), suspicious CMD, unusual outbound ports
+- **VirusTotal Enrichment** – Suspicious IPs checked against 90+ antivirus engines (cached + rate-limit safe)
+- **Smart Whitelist** – Ignores private/local IPs (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, `127.0.0.1`, link-local IPv6) and common ports (`80`, `443`, `53`, `22`) to reduce false positives
+- **Automated** – Runs every 5 minutes via Task Scheduler
+- **Logging** – All alerts written to `SOC_Alerts.txt`; run/email status in `SOC_Debug.log`
 
 
 ## 📸 Dashboard Preview
