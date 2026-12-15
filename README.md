@@ -27,7 +27,7 @@ A lightweight Security Information and Event Management (SIEM) tool that monitor
 
 Evidence of a `HIGH` severity alert delivered via Gmail SMTP (only `HIGH` and `CRITICAL` trigger email alerts):
 
-<img width="1038" height="556" alt="Mini-SIEM HIGH Alert Email" src="YOUR_GITHUB_IMAGE_LINK_HERE" />
+<img width="442" height="903" alt="Capture d&#39;écran 2026-12-15 185550" src="https://github.com/user-attachments/assets/e3abea9d-ef0c-43e1-9ef6-29ed860ae198" />
 
 ## 🛡️ Detection Coverage (MITRE ATT&CK)
 
