@@ -23,6 +23,12 @@ A lightweight Security Information and Event Management (SIEM) tool that monitor
 
 <img width="1038" height="556" alt="Capture d&#39;écran 2026-12-15 183736" src="https://github.com/user-attachments/assets/f4df4c3d-20e7-4502-b473-b8fd3646db5f" />
 
+## 📧 Email Alert Notification
+
+Evidence of a `HIGH` severity alert delivered via Gmail SMTP (only `HIGH` and `CRITICAL` trigger email alerts):
+
+<img width="1038" height="556" alt="Mini-SIEM HIGH Alert Email" src="YOUR_GITHUB_IMAGE_LINK_HERE" />
+
 ## 🛡️ Detection Coverage (MITRE ATT&CK)
 
 | Detection | Source | Severity | MITRE ATT&CK |
